@@ -27,14 +27,15 @@ android {
     packagingOptions {
         exclude 'META-INF/atomicfu.kotlin_module'
     }
-    compileSdkVersion 35
+    compileSdkVersion 36
     defaultConfig {
         applicationId "com.musclehack.targetedHypertrophyTraining"
         minSdkVersion 21
-        targetSdkVersion 35
+        targetSdkVersion 36
         versionCode 85
         versionName "3.3.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments clearPackageData: 'true'
         vectorDrawables.generatedDensities = ['hdpi', 'xxhdpi']
         multiDexEnabled true
         signingConfig signingConfigs.release
@@ -67,6 +68,7 @@ android {
         unitTests {
             includeAndroidResources = true
         }
+        execution 'ANDROIDX_TEST_ORCHESTRATOR'
     }
     sourceSets {
         test.resources.srcDirs += 'src/androidTest/resources'
@@ -134,7 +136,7 @@ dependencies {
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
     implementation 'androidx.legacy:legacy-support-v13:1.0.0'
     implementation 'androidx.vectordrawable:vectordrawable:1.1.0'
-    androidTestImplementation('androidx.test.espresso:espresso-core:3.1.0', {
+    androidTestImplementation('androidx.test.espresso:espresso-core:3.6.1', {
         exclude group: 'com.android.support', module: 'support-annotations'
     })
     implementation 'com.github.bumptech.glide:glide:4.9.0'
@@ -148,9 +150,14 @@ dependencies {
     implementation "androidx.annotation:annotation:$androidXAnnotations"
     // Required for instrumented tests
     androidTestImplementation 'androidx.annotation:annotation:1.6.0'
-    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation "androidx.test.ext:junit:$androidXTestExtKotlinRunnerVersion"
     testImplementation 'org.jetbrains.kotlin:kotlin-test-junit:1.0.6'
-    androidTestImplementation 'androidx.test.espresso:espresso-intents:3.5.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-intents:3.6.1'
+    androidTestImplementation('androidx.test.espresso:espresso-contrib:3.6.1') {
+        exclude group: 'com.android.support', module: 'support-annotations'
+        exclude group: 'com.google.protobuf', module: 'protobuf-lite'
+    }
+    androidTestUtil 'androidx.test:orchestrator:1.5.1'
 
     // Google play services
 
