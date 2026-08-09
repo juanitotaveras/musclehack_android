@@ -5,6 +5,11 @@ apply plugin: 'com.google.firebase.crashlytics'
 apply plugin: 'kotlin-kapt'
 apply plugin: 'androidx.navigation.safeargs.kotlin'
 apply plugin: 'com.google.protobuf'
+apply plugin: 'jacoco'
+
+jacoco {
+    toolVersion = "0.8.12"
+}
 
 // Load keystore properties
 def keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -208,6 +213,9 @@ dependencies {
     implementation "com.google.dagger:dagger-android-support:$daggerVersion"
     kapt "com.google.dagger:dagger-compiler:$daggerVersion"
     kapt "com.google.dagger:dagger-android-processor:$daggerVersion"
+    // Test-only Dagger graph (TestApp/TestApplicationGraph) used by Fragment unit tests
+    kaptTestDebug "com.google.dagger:dagger-compiler:$daggerVersion"
+    kaptTestDebug "com.google.dagger:dagger-android-processor:$daggerVersion"
 
     // NAVIGATION
 
@@ -224,6 +232,7 @@ dependencies {
 
     // Testing Navigation
     androidTestImplementation "androidx.navigation:navigation-testing:$nav_version"
+    testImplementation "androidx.navigation:navigation-testing:$nav_version"
     testImplementation("com.google.truth:truth:1.4.4")
     androidTestImplementation("com.google.truth:truth:1.4.4")
 
@@ -234,4 +243,62 @@ dependencies {
 
     // Database import/export
     implementation 'com.github.dessalines:room-db-export-import:0.1.0'
+
+    // Fragment unit testing (FragmentScenario) - debug-variant only, used by src/testDebug
+    debugImplementation "androidx.fragment:fragment-testing:1.8.9"
+}
+
+tasks.withType(Test).configureEach {
+    jacoco.includeNoLocationClasses = true
+    jacoco.excludes = ['jdk.internal.*']
+}
+
+tasks.register('jacocoTestReport', JacocoReport) {
+    dependsOn 'testDebugUnitTest'
+
+    reports {
+        xml.required = true
+        html.required = true
+    }
+
+    def fileFilter = [
+            '**/R.class',
+            '**/R$*.class',
+            '**/BuildConfig.*',
+            '**/Manifest*.*',
+            '**/*Test*.*',
+            'android/**/*.*',
+            '**/*_MembersInjector.class',
+            '**/Dagger*Component*.class',
+            '**/*Module_*Factory.class',
+            '**/*_Factory*.*',
+            '**/*_Provide*Factory*.*',
+            // data binding generated
+            '**/databinding/*',
+            '**/android/databinding/*',
+            '**/androidx/databinding/*',
+            '**/BR.*',
+            // room generated implementations
+            '**/*_Impl.*',
+            '**/*_Impl$*.*',
+            // navigation safe-args generated
+            '**/*Directions*.*',
+            '**/*Directions$*.*',
+            '**/*Args.*',
+            '**/*Args$*.*',
+            // protobuf generated
+            '**/*OuterClass*.*',
+            '**/protos/**/*.*',
+    ]
+
+    def debugTree = fileTree(dir: "${project.layout.buildDirectory.get()}/intermediates/javac/debug/classes", excludes: fileFilter)
+    def kotlinDebugTree = fileTree(dir: "${project.layout.buildDirectory.get()}/tmp/kotlin-classes/debug", excludes: fileFilter)
+    def mainSrc = "${project.projectDir}/src/main/java"
+
+    sourceDirectories.setFrom(files([mainSrc]))
+    classDirectories.setFrom(files([debugTree, kotlinDebugTree]))
+    executionData.setFrom(fileTree(dir: project.layout.buildDirectory.get(), includes: [
+            'outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec',
+            'jacoco/testDebugUnitTest.exec'
+    ]))
 }
