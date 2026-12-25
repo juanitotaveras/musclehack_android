@@ -182,3 +182,121 @@ jobs:
             app/build/reports/androidTests/connected/
             app/build/outputs/androidTest-results/connected/
           if-no-files-found: ignore
+
+  deploy-internal:
+    name: Deploy to Play Internal Track
+    needs: [unit-tests, instrumentation-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check deployment secrets
+        id: secrets_check
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          present=0
+          missing=()
+          for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD GOOGLE_SERVICES_JSON PLAY_SERVICE_ACCOUNT_JSON; do
+            if [ -n "${!var}" ]; then
+              present=$((present + 1))
+            else
+              missing+=("$var")
+            fi
+          done
+
+          if [ "$present" -eq 0 ]; then
+            echo "::notice::Skipping Google Play internal upload: deployment secrets are not configured yet. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD, GOOGLE_SERVICES_JSON, and PLAY_SERVICE_ACCOUNT_JSON in repository secrets to enable automatic uploads."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Deployment secrets are partially configured. Missing: ${missing[*]}"
+            exit 1
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure release signing and google-services.json
+        if: steps.secrets_check.outputs.ready == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$PWD/release.keystore"
+          {
+            printf 'storeFile=%s\n' "$PWD/release.keystore"
+            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > keystore.properties
+
+          if printf '%s' "$GOOGLE_SERVICES_JSON" | head -c 1 | grep -q '{'; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          else
+            printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r ' | base64 -d > app/google-services.json
+          fi
+
+      - name: Compute release versionCode
+        id: version
+        if: steps.secrets_check.outputs.ready == 'true'
+        run: |
+          VERSION_CODE=$(($(date -u +%s) / 60))
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Using versionCode=$VERSION_CODE"
+
+      - name: Build signed release App Bundle
+        if: steps.secrets_check.outputs.ready == 'true'
+        run: |
+          ./gradlew bundleRelease \
+            -PversionCode="${{ steps.version.outputs.version_code }}" \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
+
+      - name: Upload to Google Play (internal track)
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.musclehack.targetedHypertrophyTraining
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          track: internal
+          status: completed
+
+      - name: Upload release bundle and mapping artifacts
+        if: steps.secrets_check.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: internal-release-${{ steps.version.outputs.version_code }}
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
+      - name: Clean up signing files
+        if: always() && steps.secrets_check.outputs.ready == 'true'
+        run: rm -f release.keystore keystore.properties app/google-services.json
+

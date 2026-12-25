@@ -42,8 +42,8 @@ android {
         applicationId "com.musclehack.targetedHypertrophyTraining"
         minSdkVersion 21
         targetSdkVersion 36
-        versionCode 85
-        versionName "3.3.2"
+        versionCode project.hasProperty('versionCode') ? project.property('versionCode').toInteger() : 85
+        versionName project.hasProperty('versionName') ? project.property('versionName').toString() : "3.3.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments clearPackageData: 'true'
         vectorDrawables.generatedDensities = ['hdpi', 'xxhdpi']

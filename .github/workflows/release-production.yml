@@ -1,0 +1,218 @@
+name: Release to Google Play
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name override (e.g. 3.4.0; leave blank to use app/build.gradle default)'
+        required: false
+        type: string
+      track:
+        description: 'Google Play track'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+          - production
+          - beta
+          - internal
+      rollout_fraction:
+        description: 'Staged rollout fraction (1.0 = full rollout)'
+        required: true
+        default: '0.1'
+        type: choice
+        options:
+          - '0.1'
+          - '0.25'
+          - '0.5'
+          - '1.0'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::GOOGLE_SERVICES_JSON secret is required for release builds."
+            exit 1
+          fi
+          if printf '%s' "$GOOGLE_SERVICES_JSON" | head -c 1 | grep -q '{'; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          else
+            printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r ' | base64 -d > app/google-services.json
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
+
+  release:
+    name: Deploy to Google Play
+    needs: [unit-tests]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+
+    steps:
+      - name: Validate deployment secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=()
+          for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD GOOGLE_SERVICES_JSON PLAY_SERVICE_ACCOUNT_JSON; do
+            if [ -z "${!var}" ]; then
+              missing+=("$var")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required deployment secrets: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure release signing and google-services.json
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$PWD/release.keystore"
+          {
+            printf 'storeFile=%s\n' "$PWD/release.keystore"
+            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > keystore.properties
+
+          if printf '%s' "$GOOGLE_SERVICES_JSON" | head -c 1 | grep -q '{'; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          else
+            printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r ' | base64 -d > app/google-services.json
+          fi
+
+      - name: Resolve version and rollout settings
+        id: release_config
+        run: |
+          VERSION_CODE=$(($(date -u +%s) / 60))
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+            TRACK="production"
+            ROLLOUT_FRACTION="0.1"
+          else
+            VERSION_NAME="${{ inputs.version_name }}"
+            TRACK="${{ inputs.track }}"
+            ROLLOUT_FRACTION="${{ inputs.rollout_fraction }}"
+          fi
+
+          if [ "$ROLLOUT_FRACTION" = "1.0" ]; then
+            STATUS="completed"
+          else
+            STATUS="inProgress"
+          fi
+
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "track=$TRACK" >> "$GITHUB_OUTPUT"
+          echo "rollout_fraction=$ROLLOUT_FRACTION" >> "$GITHUB_OUTPUT"
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+          echo "Release config: versionCode=$VERSION_CODE versionName=${VERSION_NAME:-<default>} track=$TRACK status=$STATUS rollout=$ROLLOUT_FRACTION"
+
+      - name: Build signed release App Bundle
+        run: |
+          GRADLE_ARGS=("-PversionCode=${{ steps.release_config.outputs.version_code }}")
+          if [ -n "${{ steps.release_config.outputs.version_name }}" ]; then
+            GRADLE_ARGS+=("-PversionName=${{ steps.release_config.outputs.version_name }}")
+          fi
+          ./gradlew bundleRelease "${GRADLE_ARGS[@]}" --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g"
+
+      - name: Upload staged rollout to Google Play
+        if: steps.release_config.outputs.status == 'inProgress'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.musclehack.targetedHypertrophyTraining
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          track: ${{ steps.release_config.outputs.track }}
+          status: inProgress
+          userFraction: ${{ steps.release_config.outputs.rollout_fraction }}
+
+      - name: Upload full release to Google Play
+        if: steps.release_config.outputs.status == 'completed'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.musclehack.targetedHypertrophyTraining
+          releaseFiles: app/build/outputs/bundle/release/app-release.aab
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          track: ${{ steps.release_config.outputs.track }}
+          status: completed
+
+      - name: Upload release bundle and mapping artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-release-${{ steps.release_config.outputs.track }}-${{ steps.release_config.outputs.version_code }}
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+
+      - name: Create GitHub Release for tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            app/build/outputs/bundle/release/app-release.aab
+
+      - name: Clean up signing files
+        if: always()
+        run: rm -f release.keystore keystore.properties app/google-services.json
