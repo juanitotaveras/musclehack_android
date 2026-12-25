@@ -165,12 +165,27 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: google_apis
+          target: aosp_atd
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          disable-spellchecker: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew connectedDebugAndroidTest --stacktrace -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=1g"
+          script: |
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb shell settings put global stay_on_while_plugged_in 7
+            adb shell settings put secure anr_show_background 0
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+            adb shell input keyevent KEYCODE_HOME
+            echo "=== Focused window before tests ==="
+            adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+            ./gradlew connectedDebugAndroidTest --stacktrace -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=1g" || {
+              EXIT_CODE=$?
+              echo "=== Focused window after test failure ==="
+              adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+              exit $EXIT_CODE
+            }
 
       - name: Upload instrumentation test reports
         if: always()
