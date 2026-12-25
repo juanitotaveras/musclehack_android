@@ -2,7 +2,6 @@ package com.musclehack.targetedHypertrophyTraining.workoutTracker.entities
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 
 /**
  * Created by juanito on 12/8/2017.
@@ -43,35 +42,10 @@ data class ExerciseLog(
             )
         }
 
-        fun fromProto(proto: WorkoutDataProto.WorkoutData.ExerciseLog): ExerciseLog {
-            return ExerciseLog(
-                proto.setId,
-                proto.day,
-                if (proto.hasLogDate()) proto.logDate else null,
-                if (proto.hasWeight()) proto.weight else null,
-                if (proto.hasReps()) proto.reps else null,
-                proto.hasNote,
-                if (proto.hasSubName()) proto.subName else null,
-                proto.skip
-            )
-        }
     }
 
     fun hasEqualContents(other: ExerciseLog): Boolean {
         return hasNote == other.hasNote && weight == other.weight
                 && reps == other.reps && skip == other.skip && subName == other.subName
-    }
-
-    fun toProto(): WorkoutDataProto.WorkoutData.ExerciseLog {
-        val proto = WorkoutDataProto.WorkoutData.ExerciseLog.newBuilder()
-            .setSetId(setId)
-            .setDay(day)
-            .setHasNote(hasNote)
-            .setSkip(skip)
-        logDate?.let { proto.setLogDate(it) }
-        weight?.let { proto.setWeight(it) }
-        reps?.let { proto.setReps(it) }
-        subName?.let { proto.setSubName(it) }
-        return proto.build()
     }
 }

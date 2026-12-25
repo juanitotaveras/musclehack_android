@@ -2,7 +2,6 @@ package com.musclehack.targetedHypertrophyTraining.fakes
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 import com.musclehack.targetedHypertrophyTraining.data.Result
 import com.musclehack.targetedHypertrophyTraining.data.source.TrackerDataSource
 import com.musclehack.targetedHypertrophyTraining.exerciseBank.entities.UserExercise
@@ -36,10 +35,6 @@ class FakeTrackerDataSource(
     val notes = initialNotes.toMutableList()
     val userExercises = initialUserExercises.toMutableList()
     val exerciseBankNames = mutableSetOf<String>()
-
-    var lastExportedBytes: ByteArray? = null
-    var temporaryTablesMade = false
-    var newTablesMade = false
 
     private var nextCycleId = (cycles.maxOfOrNull { it.id } ?: 0L) + 1
     private var nextWorkoutId = (workouts.maxOfOrNull { it.id } ?: 0L) + 1
@@ -358,34 +353,6 @@ class FakeTrackerDataSource(
         val set = sets.find { it.id == setId }
             ?: return Result.Error(Exception("Set not found: $setId"))
         return Result.Success(set.exerciseName)
-    }
-
-    override suspend fun exportDatabase(): WorkoutDataProto.WorkoutData? {
-        maybeThrow()
-        return WorkoutDataProto.WorkoutData.newBuilder()
-            .addAllCycles(cycles.map { it.toProto() })
-            .build()
-    }
-
-    override suspend fun importDatabase(protoBytes: ByteArray) {
-        maybeThrow()
-        lastExportedBytes = protoBytes
-    }
-
-    override suspend fun dropTemporaryTables() {
-        temporaryTablesMade = false
-    }
-
-    override suspend fun restoreTemporaryTables() {
-        temporaryTablesMade = true
-    }
-
-    override suspend fun makeNewTables() {
-        newTablesMade = true
-    }
-
-    override suspend fun makeTemporaryTables() {
-        temporaryTablesMade = true
     }
 
     override suspend fun cloneCycle(cycleId: Long) {

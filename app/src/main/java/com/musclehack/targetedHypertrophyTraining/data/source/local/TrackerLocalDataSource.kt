@@ -2,7 +2,6 @@ package com.musclehack.targetedHypertrophyTraining.data.source.local
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.map
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 import com.musclehack.targetedHypertrophyTraining.data.Result
 import com.musclehack.targetedHypertrophyTraining.data.source.TrackerDataSource
 import com.musclehack.targetedHypertrophyTraining.exerciseBank.entities.UserExercise
@@ -17,13 +16,6 @@ import java.util.*
  * Concrete implementation of a data source as a db.
  *
  */
-
-private const val cyclesTemp = "CYCLES_TEMP"
-private const val workoutsTemp = "WORKOUTS_TEMP"
-private const val setsTemp = "SETS_TEMP"
-private const val logsTemp = "LOGS_TEMP"
-private const val notesTemp = "NOTES_TEMP"
-private const val userExercisesTemp = "USER_EXERCISES_TEMP"
 
 class TrackerLocalDataSource internal constructor(
     private val cycleDao: CycleDao,
@@ -535,32 +527,24 @@ class TrackerLocalDataSource internal constructor(
         }
     }
 
-    override suspend fun makeTemporaryTables() = withContext(ioDispatcher) {
-        val db = appDatabase.openHelper.writableDatabase
-        db.execSQL("ALTER TABLE cycles RENAME TO $cyclesTemp")
-        db.execSQL("ALTER TABLE workouts RENAME TO $workoutsTemp")
-        db.execSQL("ALTER TABLE sets RENAME TO $setsTemp")
-        db.execSQL("ALTER TABLE exerciseLogs RENAME TO $logsTemp")
-        db.execSQL("ALTER TABLE exerciseNotes RENAME TO $notesTemp")
-        db.execSQL("ALTER TABLE userExercises RENAME TO $userExercisesTemp")
-    }
-
     @Throws(Exception::class)
     override suspend fun cloneCycle(cycleId: Long) = withContext(ioDispatcher) {
-        val cycle = cycleDao.getCycleById(cycleId) ?: throw Exception("Cycle not found")
-        val newCycleId = cycleDao.insertCycle(cycle.copy(id = 0, dateLastLogged = 0))
-        val workouts: List<Workout> = workoutDao.getWorkoutsSync(cycleId)
-        for (w in workouts) {
-            val newWorkoutId = workoutDao.insertWorkoutSync(w.copy(id = 0, cycleId = newCycleId))
-            for (s in exerciseSetDao.getExerciseSetsSync(cycleId, w.id)) {
-                val newSetId = exerciseSetDao.insertSetSync(
-                    s.copy(id = 0, workoutId = newWorkoutId, cycleId = newCycleId)
-                )
-                exerciseLogDao.getExerciseLogs(s.id).forEach { l ->
-                    exerciseLogDao.insertLogSync(l.copy(setId = newSetId))
-                }
-                exerciseNoteDao.getExerciseNotes(s.id).forEach { note ->
-                    exerciseNoteDao.insertExerciseNote(note.copy(setId = newSetId))
+        appDatabase.runInTransaction {
+            val cycle = cycleDao.getCycleById(cycleId) ?: throw Exception("Cycle not found")
+            val newCycleId = cycleDao.insertCycle(cycle.copy(id = 0, dateLastLogged = 0))
+            val workouts: List<Workout> = workoutDao.getWorkoutsSync(cycleId)
+            for (w in workouts) {
+                val newWorkoutId = workoutDao.insertWorkoutSync(w.copy(id = 0, cycleId = newCycleId))
+                for (s in exerciseSetDao.getExerciseSetsSync(cycleId, w.id)) {
+                    val newSetId = exerciseSetDao.insertSetSync(
+                        s.copy(id = 0, workoutId = newWorkoutId, cycleId = newCycleId)
+                    )
+                    exerciseLogDao.getExerciseLogs(s.id).forEach { l ->
+                        exerciseLogDao.insertLogSync(l.copy(setId = newSetId))
+                    }
+                    exerciseNoteDao.getExerciseNotes(s.id).forEach { note ->
+                        exerciseNoteDao.insertExerciseNote(note.copy(setId = newSetId))
+                    }
                 }
             }
         }
@@ -593,100 +577,4 @@ class TrackerLocalDataSource internal constructor(
         withContext(ioDispatcher) {
             userExerciseDao.deleteUserExercise(exerciseName)
         }
-
-    /**
-     * Please note: If the schema is upgraded, we
-     * need to change these statements!!!
-     */
-    override suspend fun makeNewTables() = withContext(ioDispatcher) {
-        val db = appDatabase.openHelper.writableDatabase
-        db.execSQL("CREATE TABLE IF NOT EXISTS cycles (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, dateCreated INTEGER NOT NULL, dateLastLogged INTEGER NOT NULL, numWeeks INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS workouts (name TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, position INTEGER NOT NULL, repeats INTEGER NOT NULL, lastDayViewed INTEGER NOT NULL, lastSetViewed INTEGER NOT NULL, cycleId INTEGER NOT NULL, FOREIGN KEY(cycleId) REFERENCES cycles(id) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE TABLE IF NOT EXISTS sets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, position INTEGER NOT NULL, cycleId INTEGER NOT NULL, workoutId INTEGER NOT NULL, exerciseName TEXT NOT NULL, lowerReps INTEGER NOT NULL, higherReps INTEGER NOT NULL, restTime INTEGER NOT NULL, FOREIGN KEY(workoutId) REFERENCES workouts(id) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE TABLE IF NOT EXISTS exerciseLogs (setId INTEGER NOT NULL, day INTEGER NOT NULL, logDate INTEGER, weight REAL, reps INTEGER, hasNote INTEGER NOT NULL, subName TEXT, skip INTEGER NOT NULL, PRIMARY KEY(setId, day), FOREIGN KEY(setId) REFERENCES sets(id) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE TABLE IF NOT EXISTS exerciseNotes (setId INTEGER NOT NULL, day INTEGER NOT NULL, note TEXT NOT NULL, date INTEGER NOT NULL, PRIMARY KEY(setId, day), FOREIGN KEY(setId, day) REFERENCES exerciseLogs(setId, day) ON UPDATE NO ACTION ON DELETE CASCADE )")
-        db.execSQL("CREATE TABLE IF NOT EXISTS userExercises (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL)")
-    }
-
-    override suspend fun dropTemporaryTables() = withContext(ioDispatcher) {
-        val db = appDatabase.openHelper.writableDatabase
-        db.execSQL("DROP TABLE $cyclesTemp")
-        db.execSQL("DROP TABLE $workoutsTemp")
-        db.execSQL("DROP TABLE $setsTemp")
-        db.execSQL("DROP TABLE $logsTemp")
-        db.execSQL("DROP TABLE $notesTemp")
-        db.execSQL("DROP TABLE $userExercisesTemp")
-    }
-
-    /**
-     * Restores tables if our backup fails.
-     */
-    @Throws(Exception::class)
-    override suspend fun restoreTemporaryTables() = withContext(ioDispatcher) {
-        val db = appDatabase.openHelper.writableDatabase
-        // drop our new tables
-        db.execSQL("DROP TABLE cycles")
-        db.execSQL("DROP TABLE workouts")
-        db.execSQL("DROP TABLE sets")
-        db.execSQL("DROP TABLE exerciseLogs")
-        db.execSQL("DROP TABLE exerciseNotes")
-        db.execSQL("ALTER TABLE $cyclesTemp RENAME TO cycles")
-        db.execSQL("ALTER TABLE $workoutsTemp RENAME TO workouts")
-        db.execSQL("ALTER TABLE $setsTemp RENAME TO sets")
-        db.execSQL("ALTER TABLE $logsTemp RENAME TO exerciseLogs")
-        db.execSQL("ALTER TABLE $notesTemp RENAME TO exerciseNotes")
-    }
-
-    // import and export database methods
-    override suspend fun exportDatabase(): WorkoutDataProto.WorkoutData? =
-        withContext(ioDispatcher) {
-            try {
-                val workoutDataProto = WorkoutDataProto.WorkoutData.newBuilder()
-                    .addAllCycles(cycleDao.getCycles().map {
-                        it.toProto()
-                    })
-                    .addAllWorkouts(workoutDao.getAllWorkouts().map {
-                        it.toProto()
-                    })
-                    .addAllExerciseSets(exerciseSetDao.getAllExerciseSets().map {
-                        it.toProto()
-                    })
-                    .addAllExerciseLogs(exerciseLogDao.getAllExerciseLogs().map {
-                        it.toProto()
-                    })
-                    .addAllExerciseNotes(exerciseNoteDao.getAllExerciseNotes().map {
-                        it.toProto()
-                    })
-                    .addAllUserExercises(userExerciseDao.getAllUserExercises().map {
-                        it.toProto()
-                    })
-                    .build()
-                return@withContext workoutDataProto
-            } catch (e: Exception) {
-                throw (e)
-            }
-        }
-
-    @Throws(Exception::class)
-    override suspend fun importDatabase(protoBytes: ByteArray) = withContext(ioDispatcher) {
-        val workoutData = WorkoutDataProto.WorkoutData.parseFrom(protoBytes)
-        workoutData.cyclesList.forEach {
-            cycleDao.insertCycle(Cycle.fromProto(it))
-        }
-        workoutData.workoutsList.forEach {
-            workoutDao.insertWorkout(Workout.fromProto(it))
-        }
-        workoutData.exerciseSetsList.forEach {
-            exerciseSetDao.insertSet(ExerciseSet.fromProto(it))
-        }
-        workoutData.exerciseLogsList.forEach {
-            exerciseLogDao.insertLog(ExerciseLog.fromProto(it))
-        }
-        workoutData.exerciseNotesList.forEach {
-            exerciseNoteDao.insertExerciseNote(ExerciseNote.fromProto(it))
-        }
-        workoutData.userExercisesList.forEach {
-            userExerciseDao.insertExercise(UserExercise.fromProto(it))
-        }
-    }
 }

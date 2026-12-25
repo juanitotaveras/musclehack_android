@@ -2,7 +2,6 @@ package com.musclehack.targetedHypertrophyTraining
 
 import android.Manifest
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
@@ -21,7 +20,6 @@ import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.Observer
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.navigation.NavController
 import androidx.navigation.ui.setupActionBarWithNavController
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -49,7 +47,6 @@ class MainActivity : DaggerAppCompatActivity(), BottomNavigationActivity {
     val fabClickedEvent: LiveData<Event<Int>> = _fabClickedEvent
     private val _backPressedEvent = MutableLiveData<Event<Boolean>>()
     val backPressedEvent: LiveData<Event<Boolean>> = _backPressedEvent
-    private lateinit var timerReceiver: TimerReceiver
 
     @Inject
     lateinit var trackerRepository: TrackerRepository
@@ -88,7 +85,6 @@ class MainActivity : DaggerAppCompatActivity(), BottomNavigationActivity {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         setupFab()
-        timerReceiver = TimerReceiver()
         setupBottomNavigationBar()
         setupNavigationDrawer()
         setupBlogNotificationClickHandler()
@@ -134,19 +130,6 @@ class MainActivity : DaggerAppCompatActivity(), BottomNavigationActivity {
             currentNavController?.value?.navigate(action)
             currentNavController?.value?.navigate(action2)
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        trackerRepository.addTimerChangeSource(timerReceiver.getData())
-        LocalBroadcastManager.getInstance(applicationContext)
-            .registerReceiver(timerReceiver, IntentFilter(TimerReceiver.TIMER_CHANGE_ACTION))
-    }
-
-    override fun onStop() {
-        super.onStop()
-        trackerRepository.removeTimerChangeSource(timerReceiver.getData())
-        LocalBroadcastManager.getInstance(applicationContext).unregisterReceiver(timerReceiver)
     }
 
     private fun setupFab() {

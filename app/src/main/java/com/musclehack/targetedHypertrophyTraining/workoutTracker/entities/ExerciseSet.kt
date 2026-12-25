@@ -4,7 +4,6 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 
 /**
  *
@@ -48,37 +47,12 @@ data class ExerciseSet(
             )
         }
 
-        fun fromProto(proto: WorkoutDataProto.WorkoutData.ExerciseSet): ExerciseSet {
-            return ExerciseSet(
-                proto.id,
-                proto.position,
-                proto.cycleId,
-                proto.workoutId,
-                proto.exerciseName,
-                proto.lowerReps,
-                proto.higherReps,
-                proto.restTime
-            )
-        }
     }
 
     fun hasEqualContents(other: ExerciseSet): Boolean {
         return exerciseName == other.exerciseName && lowerReps == other.lowerReps &&
                 higherReps == other.higherReps && restTime == other.restTime
                 && position == other.position
-    }
-
-    fun toProto(): WorkoutDataProto.WorkoutData.ExerciseSet {
-        return WorkoutDataProto.WorkoutData.ExerciseSet.newBuilder()
-            .setId(id)
-            .setPosition(position)
-            .setCycleId(cycleId)
-            .setWorkoutId(workoutId)
-            .setExerciseName(exerciseName)
-            .setLowerReps(lowerReps)
-            .setHigherReps(higherReps)
-            .setRestTime(restTime)
-            .build()
     }
 
     /** Used to populate set_list_item in SetsAdapter */

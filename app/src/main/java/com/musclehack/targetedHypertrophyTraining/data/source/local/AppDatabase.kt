@@ -19,7 +19,7 @@ import com.musclehack.targetedHypertrophyTraining.workoutTracker.entities.Workou
         ExerciseNote::class,
         UserExercise::class],
 
-    version = 15, exportSchema = false
+    version = 15, exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun setDao(): ExerciseSetDao

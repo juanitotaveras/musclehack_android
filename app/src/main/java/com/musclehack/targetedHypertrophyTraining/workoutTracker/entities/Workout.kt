@@ -10,7 +10,6 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 
 @Entity(
     tableName = "workouts", foreignKeys = [ForeignKey(
@@ -35,32 +34,9 @@ data class Workout(
             )
         }
 
-        fun fromProto(proto: WorkoutDataProto.WorkoutData.Workout): Workout {
-            return Workout(
-                proto.name,
-                proto.id,
-                proto.position,
-                proto.repeats,
-                proto.lastDayViewed,
-                proto.lastSetViewed,
-                proto.cycleId
-            )
-        }
     }
 
     fun areContentsEqual(other: Workout): Boolean {
         return id == other.id && name == other.name && position == other.position
-    }
-
-    fun toProto(): WorkoutDataProto.WorkoutData.Workout {
-        return WorkoutDataProto.WorkoutData.Workout.newBuilder()
-            .setName(name)
-            .setId(id)
-            .setPosition(position)
-            .setRepeats(repeats)
-            .setLastDayViewed(lastDayViewed)
-            .setLastSetViewed(lastSetViewed)
-            .setCycleId(cycleId)
-            .build()
     }
 }

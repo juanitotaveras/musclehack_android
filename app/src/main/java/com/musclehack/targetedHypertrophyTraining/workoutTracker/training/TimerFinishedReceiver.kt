@@ -7,8 +7,8 @@ import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
-import android.os.AsyncTask
-import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.os.Vibrator
 import android.util.Log
 import androidx.preference.PreferenceManager
@@ -20,8 +20,9 @@ import com.musclehack.targetedHypertrophyTraining.utilities.PREF_REST_TIME_VIBRA
 import com.musclehack.targetedHypertrophyTraining.utilities.PREF_REST_TIME_VOLUME
 import java.io.IOException
 
+private const val CUSTOM_SOUND_DURATION_MS = 3000L
+
 /** Receiver to sound and vibrate alarm when timer has finished. */
-/** TimerReceiver cannot do this because it is only configured to run when app is running.*/
 class TimerFinishedReceiver : BroadcastReceiver() {
     private var mediaPlayer: MediaPlayer? = null
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -42,7 +43,6 @@ class TimerFinishedReceiver : BroadcastReceiver() {
             v.vibrate(vibrationPattern, -1)
             Log.e("p", "vibrator: $v")
             Log.e("p", "has vibrator: ${v.hasVibrator()}")
-            //            v.vibrate(VibrationEffect.createOneShot())
         }
     }
 
@@ -66,38 +66,35 @@ class TimerFinishedReceiver : BroadcastReceiver() {
 
     private fun playImportedSound(appContext: Context, prefs: SharedPreferences, uri: String) {
         val importSoundURI = Uri.parse(uri)
-        mediaPlayer = MediaPlayer()// = MediaPlayer.create(context, resID);
+        val player = MediaPlayer()
+        mediaPlayer = player
         /* Play URI of selected sound here. */
         try {
-            mediaPlayer?.let { player ->
-                player.setDataSource(appContext, importSoundURI)
-                val audioManager = appContext
-                    .getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) != 0) {
-                    /*player.setAudioStreamType(AudioManager.STREAM_ALARM)*/
-                    val vol = prefs.getFloat(PREF_REST_TIME_VOLUME, (1).toFloat())
-                    player.setVolume(vol, vol)
-                    player.prepare()
-                    player.start()
-                    PlayImportSoundTask(player).execute()
-                }
+            player.setDataSource(appContext, importSoundURI)
+            val audioManager = appContext
+                .getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) != 0) {
+                val vol = prefs.getFloat(PREF_REST_TIME_VOLUME, 1f)
+                player.setVolume(vol, vol)
+                player.setOnCompletionListener { it.release() }
+                player.prepare()
+                player.start()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        if (player.isPlaying) {
+                            player.stop()
+                        }
+                    } catch (_: IllegalStateException) {
+                        // Already stopped or released
+                    } finally {
+                        player.release()
+                    }
+                }, CUSTOM_SOUND_DURATION_MS)
+            } else {
+                player.release()
             }
         } catch (e: IOException) {
-//                    Log.e(javaClass.name, "IO Exception", e)
-        }
-    }
-
-    /* Helper class to stop custom sound after 3 seconds. */
-    class PlayImportSoundTask(private val mediaPlayer: MediaPlayer) :
-        AsyncTask<Void?, Long?, Void?>() {
-        /* TODO: Add custom length in settings. */
-        override fun doInBackground(vararg unused: Void?): Void? {
-            SystemClock.sleep(3000) // 3 seconds sleep
-            return null
-        }
-
-        override fun onPostExecute(unused: Void?) {
-            mediaPlayer.stop()
+            player.release()
         }
     }
 
@@ -111,8 +108,9 @@ class TimerFinishedReceiver : BroadcastReceiver() {
         }
         mediaPlayer = MediaPlayer.create(appContext, resID)
         mediaPlayer?.let { player ->
-            val vol = 1F//ref.preferences.getFloat(PREF_REST_TIME_VOLUME, (1).toFloat())
+            val vol = 1F
             player.setVolume(vol, vol)
+            player.setOnCompletionListener { it.release() }
             player.start()
         }
     }
