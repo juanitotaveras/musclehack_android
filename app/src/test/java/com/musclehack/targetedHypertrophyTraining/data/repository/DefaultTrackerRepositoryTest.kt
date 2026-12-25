@@ -347,18 +347,12 @@ class DefaultTrackerRepositoryTest {
     }
 
     @Test
-    fun `timer change source forwards events to observers`() {
-        val source = MutableLiveData<Event<TimerChangeEvent>>()
-        repository.addTimerChangeSource(source)
-
-        source.value = Event(TimerChangeEvent(30, TimerEventType.TICK))
+    fun `postTimerChangeEvent forwards events to observers`() {
+        repository.postTimerChangeEvent(TimerChangeEvent(30, TimerEventType.TICK))
 
         val received = repository.observeTimerChangeEvent().getOrAwaitValue()
         assertThat(received.peekContent().newTime).isEqualTo(30)
-
-        repository.removeTimerChangeSource(source)
-        source.value = Event(TimerChangeEvent(0, TimerEventType.FINISH))
-        // No crash after removal is the behavior under test.
+        assertThat(received.peekContent().type).isEqualTo(TimerEventType.TICK)
     }
 
     @Test
@@ -367,54 +361,21 @@ class DefaultTrackerRepositoryTest {
     }
 
     @Test
-    fun `exportDatabase returns success with data`() = runTest {
-        val result = repository.exportDatabase()
+    fun `cloneCycle adds a cloned cycle via data source and returns success`() = runTest {
+        val result = repository.cloneCycle(cycle.id)
 
-        assertThat(result).isInstanceOf(Result.Success::class.java)
-    }
-
-    @Test
-    fun `exportDatabase returns error when data source throws`() = runTest {
-        dataSource.exceptionToThrow = Exception("export failed")
-
-        val result = repository.exportDatabase()
-
-        assertThat(result).isInstanceOf(Result.Error::class.java)
-    }
-
-    @Test
-    fun `importDatabase returns success and drops temporary tables`() = runTest {
-        val result = repository.importDatabase(ByteArray(0))
-
-        assertThat(result).isEqualTo(Result.Success(null))
-        assertThat(dataSource.temporaryTablesMade).isFalse()
-        assertThat(dataSource.newTablesMade).isTrue()
-    }
-
-    @Test
-    fun `importDatabase returns error and restores temporary tables on failure`() = runTest {
-        dataSource.exceptionToThrow = Exception("import failed")
-
-        val result = repository.importDatabase(ByteArray(0))
-
-        assertThat(result).isInstanceOf(Result.Error::class.java)
-        assertThat(dataSource.temporaryTablesMade).isTrue()
-    }
-
-    @Test
-    fun `cloneCycle adds a cloned cycle via data source`() = runTest {
-        repository.cloneCycle(cycle.id)
-
+        assertThat(result).isEqualTo(Result.Success(Unit))
         assertThat(dataSource.cycles).hasSize(2)
         assertThat(dataSource.cycles[1].name).isEqualTo("${cycle.name} (copy)")
     }
 
     @Test
-    fun `cloneCycle swallows exception from data source`() = runTest {
+    fun `cloneCycle returns error when data source throws`() = runTest {
         dataSource.exceptionToThrow = Exception("clone failed")
 
-        repository.cloneCycle(cycle.id)
+        val result = repository.cloneCycle(cycle.id)
 
+        assertThat(result).isInstanceOf(Result.Error::class.java)
         assertThat(dataSource.cycles).hasSize(1)
     }
 }

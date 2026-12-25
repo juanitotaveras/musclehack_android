@@ -4,11 +4,16 @@ apply plugin: 'com.google.gms.google-services'
 apply plugin: 'com.google.firebase.crashlytics'
 apply plugin: 'kotlin-kapt'
 apply plugin: 'androidx.navigation.safeargs.kotlin'
-apply plugin: 'com.google.protobuf'
 apply plugin: 'jacoco'
 
 jacoco {
     toolVersion = "0.8.12"
+}
+
+kapt {
+    arguments {
+        arg("room.schemaLocation", "$projectDir/schemas")
+    }
 }
 
 // Load keystore properties
@@ -77,7 +82,6 @@ android {
     }
     sourceSets {
         test.resources.srcDirs += 'src/androidTest/resources'
-        main.java.srcDirs += "${protobuf.generatedFilesBaseDir}/main/javalite"
     }
 
     productFlavors {
@@ -88,42 +92,8 @@ android {
     }
     namespace 'com.musclehack.targetedHypertrophyTraining'
 }
-protobuf {
-
-    protoc {
-        //rvb: added if-else statement for build on iOS device
-        if (project.hasProperty('protoc_platform')) {
-            artifact = "com.google.protobuf:protoc:3.0.0:${protoc_platform}"
-        } else {
-            artifact = "com.google.protobuf:protoc:3.0.0"
-        }
-    }
-    plugins {
-        lite {
-            //rvb: added if-else statement for build on iOS device
-            if (project.hasProperty('protoc_platform')) {
-                artifact = "com.google.protobuf:protoc-gen-javalite:3.0.0:${protoc_platform}"
-            } else {
-                artifact = "com.google.protobuf:protoc-gen-javalite:3.0.0"
-            }
-        }
-    }
-    generateProtoTasks {
-        all().each { task ->
-            task.builtins {
-                remove java
-            }
-            task.plugins {
-                lite {}
-            }
-        }
-    }
-}
 
 repositories {
-    maven {
-        url "https://s3.amazonaws.com/repo.commonsware.com"
-    }
     mavenCentral()
 }
 
@@ -147,11 +117,9 @@ dependencies {
     implementation 'com.github.bumptech.glide:glide:4.9.0'
     testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
-    implementation 'com.squareup.retrofit2:converter-gson:2.4.0' // not update-able
-    implementation 'com.commonsware.cwac:security:0.8.0'
+    implementation 'com.google.code.gson:gson:2.11.0'
     implementation 'androidx.cardview:cardview:1.0.0'
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
-    implementation 'com.jjoe64:graphview:4.2.1'
     implementation "androidx.annotation:annotation:$androidXAnnotations"
     // Required for instrumented tests
     androidTestImplementation 'androidx.annotation:annotation:1.6.0'
@@ -160,7 +128,6 @@ dependencies {
     androidTestImplementation 'androidx.test.espresso:espresso-intents:3.6.1'
     androidTestImplementation('androidx.test.espresso:espresso-contrib:3.6.1') {
         exclude group: 'com.android.support', module: 'support-annotations'
-        exclude group: 'com.google.protobuf', module: 'protobuf-lite'
     }
     androidTestUtil 'androidx.test:orchestrator:1.5.1'
 
@@ -178,6 +145,7 @@ dependencies {
 // Lifecycle components
     implementation "androidx.lifecycle:lifecycle-extensions:2.2.0"
     implementation "androidx.lifecycle:lifecycle-livedata-ktx:$archLifecycleVersion"
+    implementation "androidx.lifecycle:lifecycle-runtime-ktx:$archLifecycleVersion"
     androidTestImplementation "androidx.arch.core:core-testing:$rootProject.androidxArchVersion"
 
 // ViewModel Kotlin support
@@ -193,13 +161,11 @@ dependencies {
     // unit test
     androidTestImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:$coroutinesVersion"
 
-
-// UI
-    implementation "com.google.android.material:material:$rootProject.materialVersion"
-
 // Testing
     androidTestImplementation "androidx.arch.core:core-testing:$rootProject.coreTestingVersion"
-    implementation "androidx.test:core:$androidXTestCoreVersion"
+    // Align debugRuntimeClasspath with Espresso 3.6.1 (fragment-testing transitively pulls 1.5.0)
+    debugImplementation "androidx.test:core:$androidXTestCoreVersion"
+    androidTestImplementation "androidx.test:core:$androidXTestCoreVersion"
     testImplementation "androidx.test.ext:junit-ktx:$androidXTestExtKotlinRunnerVersion"
     testImplementation "androidx.test:core-ktx:$androidXTestCoreVersion"
     testImplementation "androidx.test:rules:$androidXTestRulesVersion"
@@ -235,9 +201,6 @@ dependencies {
     testImplementation "androidx.navigation:navigation-testing:$nav_version"
     testImplementation("com.google.truth:truth:1.4.4")
     androidTestImplementation("com.google.truth:truth:1.4.4")
-
-    // Protobuf
-    implementation 'com.google.protobuf:protobuf-lite:3.0.0'
 
     kapt("org.jetbrains.kotlinx:kotlinx-metadata-jvm:0.5.0")
 

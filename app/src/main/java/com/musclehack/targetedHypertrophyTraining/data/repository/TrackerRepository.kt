@@ -2,7 +2,6 @@ package com.musclehack.targetedHypertrophyTraining.data.repository
 
 import androidx.lifecycle.LiveData
 import com.musclehack.targetedHypertrophyTraining.Event
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 import com.musclehack.targetedHypertrophyTraining.data.Result
 import com.musclehack.targetedHypertrophyTraining.workoutTracker.entities.Cycle
 import com.musclehack.targetedHypertrophyTraining.workoutTracker.entities.ExerciseLog
@@ -97,15 +96,10 @@ interface TrackerRepository {
 
     fun observeTimerChangeEvent(): LiveData<Event<TimerChangeEvent>>
 
-    fun addTimerChangeSource(data: LiveData<Event<TimerChangeEvent>>)
-
-    fun removeTimerChangeSource(data: LiveData<Event<TimerChangeEvent>>)
+    fun postTimerChangeEvent(event: TimerChangeEvent)
 
     suspend fun getNextExerciseName(setId: Long, currentDay: Int): Result<String>
-    suspend fun exportDatabase(): Result<WorkoutDataProto.WorkoutData>
 
-    suspend fun importDatabase(bytes: ByteArray): Result<Nothing?>
-
-    suspend fun cloneCycle(cycleId: Long)
+    suspend fun cloneCycle(cycleId: Long): Result<Unit>
 
 }

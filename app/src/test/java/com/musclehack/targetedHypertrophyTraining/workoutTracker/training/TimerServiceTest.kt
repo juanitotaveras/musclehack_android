@@ -1,23 +1,33 @@
 package com.musclehack.targetedHypertrophyTraining.workoutTracker.training
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.Looper
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
-import com.musclehack.targetedHypertrophyTraining.TimerReceiver
+import com.musclehack.targetedHypertrophyTraining.getOrAwaitValue
+import com.musclehack.targetedHypertrophyTraining.utilities.KEY_CLICK_TIME
+import com.musclehack.targetedHypertrophyTraining.utilities.KEY_REST_TIME
 import com.musclehack.targetedHypertrophyTraining.utilities.KEY_TIMER_EVENT_TYPE
+import com.musclehack.targetedHypertrophyTraining.utilities.KEY_UPCOMING_EXERCISE
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 
+@ExperimentalCoroutinesApi
 @RunWith(AndroidJUnit4::class)
 class TimerServiceTest {
+
+    @get:Rule
+    val instantExecutorRule = InstantTaskExecutorRule()
 
     private fun buildService(): TimerService {
         return Robolectric.buildService(TimerService::class.java).create().get()
@@ -63,11 +73,12 @@ class TimerServiceTest {
     }
 
     @Test
-    fun `dagger injection populates preferences and app context`() {
+    fun `dagger injection populates preferences, app context, and tracker repository`() {
         val service = buildService()
 
         assertThat(service.preferences).isNotNull()
         assertThat(service.appContext).isNotNull()
+        assertThat(service.trackerRepository).isNotNull()
     }
 
     @Test
@@ -89,79 +100,83 @@ class TimerServiceTest {
     }
 
     @Test
-    fun `onStartCommand STOP broadcasts stop event`() {
+    fun `onStartCommand STOP posts stop event to tracker repository`() {
         val service = buildService()
-        val received = mutableListOf<Intent>()
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                intent?.let { received.add(it) }
-            }
-        }
-        LocalBroadcastManager.getInstance(ApplicationProvider.getApplicationContext())
-            .registerReceiver(receiver, IntentFilter(TimerReceiver.TIMER_CHANGE_ACTION))
 
         val intent = Intent().putExtra(KEY_TIMER_EVENT_TYPE, TimerCommandType.STOP.name)
         service.onStartCommand(intent, 0, 1)
-        shadowOf(Looper.getMainLooper()).idle()
 
-        assertThat(received).hasSize(1)
-        assertThat(received.first().getStringExtra(TimerReceiver.EVENT_TYPE_KEY))
-            .isEqualTo(TimerEventType.STOP.toString())
-
-        LocalBroadcastManager.getInstance(ApplicationProvider.getApplicationContext())
-            .unregisterReceiver(receiver)
+        val event = service.trackerRepository.observeTimerChangeEvent().getOrAwaitValue().peekContent()
+        assertThat(event.type).isEqualTo(TimerEventType.STOP)
+        assertThat(event.newTime).isEqualTo(0)
     }
 
     @Test
-    fun `onStartCommand PAUSE broadcasts pause event`() {
+    fun `onStartCommand PAUSE posts pause event to tracker repository`() {
         val service = buildService()
-        val received = mutableListOf<Intent>()
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                intent?.let { received.add(it) }
-            }
-        }
-        LocalBroadcastManager.getInstance(ApplicationProvider.getApplicationContext())
-            .registerReceiver(receiver, IntentFilter(TimerReceiver.TIMER_CHANGE_ACTION))
 
         val intent = Intent().putExtra(KEY_TIMER_EVENT_TYPE, TimerCommandType.PAUSE.name)
         service.onStartCommand(intent, 0, 1)
-        shadowOf(Looper.getMainLooper()).idle()
 
-        assertThat(received).hasSize(1)
-        assertThat(received.first().getStringExtra(TimerReceiver.EVENT_TYPE_KEY))
-            .isEqualTo(TimerEventType.PAUSE.toString())
-
-        LocalBroadcastManager.getInstance(ApplicationProvider.getApplicationContext())
-            .unregisterReceiver(receiver)
+        val event = service.trackerRepository.observeTimerChangeEvent().getOrAwaitValue().peekContent()
+        assertThat(event.type).isEqualTo(TimerEventType.PAUSE)
+        assertThat(event.newTime).isEqualTo(0)
     }
 
     @Test
-    fun `onDestroy without a running timer task does not throw`() {
+    fun `onStartCommand START emits tick and finish events when rest time has elapsed`() {
+        val service = buildService()
+        val testScope = TestScope(StandardTestDispatcher())
+        service.serviceScope = testScope
+
+        val emitted = mutableListOf<TimerChangeEvent>()
+        val observer = androidx.lifecycle.Observer<com.musclehack.targetedHypertrophyTraining.Event<TimerChangeEvent>> {
+            emitted.add(it.peekContent())
+        }
+        service.trackerRepository.observeTimerChangeEvent().observeForever(observer)
+
+        val intent = Intent()
+            .putExtra(KEY_TIMER_EVENT_TYPE, TimerCommandType.START.name)
+            .putExtra(KEY_REST_TIME, 0)
+            .putExtra(KEY_CLICK_TIME, System.currentTimeMillis() - 1000L)
+            .putExtra(KEY_UPCOMING_EXERCISE, "Bench Press")
+
+        service.onStartCommand(intent, 0, 1)
+        testScope.runCurrent()
+
+        assertThat(emitted.map { it.type }).containsAtLeast(TimerEventType.TICK, TimerEventType.FINISH)
+
+        testScope.advanceTimeBy(2500L)
+        testScope.runCurrent()
+        assertThat(shadowOf(service).isStoppedBySelf).isTrue()
+
+        service.trackerRepository.observeTimerChangeEvent().removeObserver(observer)
+    }
+
+    @Test
+    fun `onTimeout stops service cleanly`() {
+        val service = buildService()
+
+        service.onTimeout(1)
+
+        assertThat(shadowOf(service).isStoppedBySelf).isTrue()
+    }
+
+    @Test
+    fun `onDestroy without a running timer job does not throw`() {
         val service = buildService()
 
         service.onDestroy()
-        // No crash is the behavior under test.
     }
 
     @Test
-    fun `broadcast delivers intent via LocalBroadcastManager`() {
+    fun `emitTimerEvent posts event to tracker repository`() {
         val service = buildService()
-        var receivedAction: String? = null
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                receivedAction = intent?.action
-            }
-        }
-        LocalBroadcastManager.getInstance(ApplicationProvider.getApplicationContext())
-            .registerReceiver(receiver, IntentFilter("custom.test.action"))
 
-        service.broadcast(Intent("custom.test.action"))
-        shadowOf(Looper.getMainLooper()).idle()
+        service.emitTimerEvent(45, TimerEventType.TICK)
 
-        assertThat(receivedAction).isEqualTo("custom.test.action")
-
-        LocalBroadcastManager.getInstance(ApplicationProvider.getApplicationContext())
-            .unregisterReceiver(receiver)
+        val event = service.trackerRepository.observeTimerChangeEvent().getOrAwaitValue().peekContent()
+        assertThat(event.newTime).isEqualTo(45)
+        assertThat(event.type).isEqualTo(TimerEventType.TICK)
     }
 }

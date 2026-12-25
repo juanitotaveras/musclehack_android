@@ -1,7 +1,6 @@
 package com.musclehack.targetedHypertrophyTraining.data.source
 
 import androidx.lifecycle.LiveData
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 import com.musclehack.targetedHypertrophyTraining.data.Result
 import com.musclehack.targetedHypertrophyTraining.exerciseBank.entities.UserExercise
 import com.musclehack.targetedHypertrophyTraining.workoutTracker.entities.*
@@ -99,12 +98,6 @@ interface TrackerDataSource {
     suspend fun undoSkipExercise(setId: Long, day: Int)
 
     suspend fun getNextExerciseName(setId: Long, currentDay: Int): Result<String>
-    suspend fun exportDatabase(): WorkoutDataProto.WorkoutData?
-    suspend fun importDatabase(protoBytes: ByteArray)
-    suspend fun dropTemporaryTables()
-    suspend fun restoreTemporaryTables()
-    suspend fun makeNewTables()
-    suspend fun makeTemporaryTables()
     suspend fun cloneCycle(cycleId: Long)
 
     suspend fun getExerciseLog(setId: Long, day: Int): ExerciseLog?

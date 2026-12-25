@@ -4,10 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.AsyncTask
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
@@ -16,14 +14,13 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import androidx.viewpager2.widget.ViewPager2
@@ -48,7 +45,9 @@ import com.musclehack.targetedHypertrophyTraining.workoutTracker.CustomExerciseA
 import com.musclehack.targetedHypertrophyTraining.workoutTracker.edit.ChangeSetExerciseDialogFragment
 import com.musclehack.targetedHypertrophyTraining.workoutTracker.entities.TrainingPagerData
 import dagger.android.support.DaggerFragment
-import java.lang.ref.WeakReference
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -68,7 +67,7 @@ class TrainingPagerFragment : DaggerFragment() {
     lateinit var pageTitleHelper: PageTitleHelper
     private lateinit var viewDataBinding: TrainingPagerBinding
     private var pausedTime: Int = 0
-    private var killTimerBoxTask: KillTimerBoxTask? = null
+    private var hideTimerBoxJob: Job? = null
 
     private val args: TrainingPagerFragmentArgs by navArgs()
 
@@ -116,10 +115,8 @@ class TrainingPagerFragment : DaggerFragment() {
             androidx.lifecycle.Observer { event ->
                 event.getContentIfNotHandled()?.let { nextExerciseName ->
                     val logCard = viewModel.currentlySelectedLogCard.value ?: return@Observer
-                    if (killTimerBoxTask != null) {
-                        killTimerBoxTask?.cancel(true)
-                        killTimerBoxTask = null
-                    }
+                    hideTimerBoxJob?.cancel()
+                    hideTimerBoxJob = null
                     checkForPostNotificationsPermission()
                     requestTimerPermissionAndStart(
                         exerciseName = nextExerciseName,
@@ -378,27 +375,11 @@ class TrainingPagerFragment : DaggerFragment() {
 
     /** Called only when our timer finished without being stopped manually. */
     private fun timerFinishUiUpdate() {
-        killTimerBoxTask = KillTimerBoxTask(view)
-        killTimerBoxTask?.execute()
-    }
-
-    /* Show 0 on rest timer for 2 seconds before making it disappear. */
-    class KillTimerBoxTask(v: View?) : AsyncTask<Void, Void, Void?>() {
-        private val viewRef: WeakReference<View>? = if (v != null) WeakReference(v) else null
-        override fun onPreExecute() {
-            val restTimeText = viewRef?.get()?.findViewById<TextView>(R.id.overlayRestTimeText)
-            restTimeText?.text = TimerService.secondsToMinutesFormat(0)
-        }
-
-        override fun doInBackground(vararg unused: Void): Void? {
-            if (!isCancelled)
-                SystemClock.sleep(2000)
-            return null
-        }
-
-        override fun onPostExecute(unused: Void?) {
-            val timerBoxRef = viewRef?.get()?.findViewById<LinearLayout>(R.id.timerBox)
-            timerBoxRef?.visibility = View.GONE
+        hideTimerBoxJob?.cancel()
+        viewDataBinding.overlayRestTimeText.text = TimerService.secondsToMinutesFormat(0)
+        hideTimerBoxJob = viewLifecycleOwner.lifecycleScope.launch {
+            delay(2000L)
+            viewDataBinding.timerBox.visibility = View.GONE
         }
     }
 

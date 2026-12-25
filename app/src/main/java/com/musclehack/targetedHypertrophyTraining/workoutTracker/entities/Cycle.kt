@@ -3,7 +3,6 @@ package com.musclehack.targetedHypertrophyTraining.workoutTracker.entities
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 import java.util.Calendar
 
 /**
@@ -36,32 +35,11 @@ data class Cycle(
             )
         }
 
-        fun fromProto(proto: WorkoutDataProto.WorkoutData.Cycle): Cycle {
-            return Cycle(
-                proto.id,
-                proto.name,
-                proto.position,
-                proto.dateCreated,
-                proto.dateLastLogged,
-                proto.numWeeks
-            )
-        }
     }
 
     fun areContentsEqual(other: Cycle): Boolean =
         id == other.id && name == other.name &&
                 dateCreated == other.dateCreated && dateLastLogged == other.dateLastLogged
-
-    fun toProto(): WorkoutDataProto.WorkoutData.Cycle {
-        return WorkoutDataProto.WorkoutData.Cycle.newBuilder()
-            .setId(id)
-            .setName(name)
-            .setPosition(position)
-            .setDateCreated(dateCreated)
-            .setDateLastLogged(dateLastLogged)
-            .setNumWeeks(numWeeks)
-            .build()
-    }
 }
 
 typealias CycleMap = HashMap<Cycle, List<WorkoutMap>>

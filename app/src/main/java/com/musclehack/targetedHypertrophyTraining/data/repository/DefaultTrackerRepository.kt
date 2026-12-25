@@ -1,10 +1,11 @@
 package com.musclehack.targetedHypertrophyTraining.data.repository
 
 import android.content.Context
+import android.os.Looper
+import android.util.Log
 import androidx.lifecycle.LiveData
-import androidx.lifecycle.MediatorLiveData
+import androidx.lifecycle.MutableLiveData
 import com.musclehack.targetedHypertrophyTraining.Event
-import com.musclehack.targetedHypertrophyTraining.WorkoutDataProto
 import com.musclehack.targetedHypertrophyTraining.core.dependencyInjection.AppModule.TrackerLocalDataSource
 import com.musclehack.targetedHypertrophyTraining.data.Result
 import com.musclehack.targetedHypertrophyTraining.data.source.TrackerDataSource
@@ -20,13 +21,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import javax.inject.Inject
 
+private const val TAG = "DefaultTrackerRepo"
+
 class DefaultTrackerRepository @Inject constructor(
     @TrackerLocalDataSource private val trackerLocalDataSource: TrackerDataSource,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val context: Context
 ) : TrackerRepository {
 
-    private val timerChangeData = MediatorLiveData<Event<TimerChangeEvent>>()
+    private val timerChangeData = MutableLiveData<Event<TimerChangeEvent>>()
 
     override suspend fun getCycles(forceUpdate: Boolean): Result<List<Cycle>> {
         return trackerLocalDataSource.getCycles()
@@ -221,46 +224,26 @@ class DefaultTrackerRepository @Inject constructor(
         return timerChangeData
     }
 
-    override fun addTimerChangeSource(data: LiveData<Event<TimerChangeEvent>>) {
-        timerChangeData.addSource(data) { timerChangeData.value = data.value }
-    }
-
-    override fun removeTimerChangeSource(data: LiveData<Event<TimerChangeEvent>>) {
-        timerChangeData.removeSource(data)
+    override fun postTimerChangeEvent(event: TimerChangeEvent) {
+        val wrapped = Event(event)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            timerChangeData.value = wrapped
+        } else {
+            timerChangeData.postValue(wrapped)
+        }
     }
 
     override suspend fun getNextExerciseName(setId: Long, currentDay: Int): Result<String> {
         return trackerLocalDataSource.getNextExerciseName(setId, currentDay)
     }
 
-    override suspend fun exportDatabase(): Result<WorkoutDataProto.WorkoutData> {
-        try {
-            val data = trackerLocalDataSource.exportDatabase()
-                ?: return Result.Error(Exception("Error exporting database."))
-            return Result.Success(data)
-        } catch (e: Exception) {
-            return Result.Error(e)
-        }
-    }
-
-    override suspend fun importDatabase(bytes: ByteArray): Result<Nothing?> {
-        try {
-            trackerLocalDataSource.makeTemporaryTables()
-            trackerLocalDataSource.makeNewTables()
-            trackerLocalDataSource.importDatabase(bytes)
-            trackerLocalDataSource.dropTemporaryTables()
-            return Result.Success(null)
-        } catch (e: Exception) {
-            trackerLocalDataSource.restoreTemporaryTables()
-            return Result.Error(e)
-        }
-    }
-
-    override suspend fun cloneCycle(cycleId: Long) {
-        try {
+    override suspend fun cloneCycle(cycleId: Long): Result<Unit> {
+        return try {
             trackerLocalDataSource.cloneCycle(cycleId)
+            Result.Success(Unit)
         } catch (e: Exception) {
-            // do something
+            Log.e(TAG, "Failed to clone cycle $cycleId", e)
+            Result.Error(e)
         }
     }
 
