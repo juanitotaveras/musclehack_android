@@ -57,7 +57,7 @@ android {
         debug {
             testCoverageEnabled false
             minifyEnabled false
-            signingConfig signingConfigs.config
+            signingConfig keystorePropertiesFile.exists() ? signingConfigs.config : signingConfigs.debug
             manifestPlaceholders = [crashlyticsEnabled: true]
         }
     }
