@@ -2,6 +2,8 @@ package com.musclehack.targetedHypertrophyTraining.workoutTracker.training
 
 import android.app.AlarmManager
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -186,7 +188,26 @@ class TimerService : DaggerService() {
         return Service.START_STICKY
     }
 
+    /**
+     * Starting a foreground service with a notification on a channel that doesn't exist yet
+     * throws CannotPostForegroundServiceNotificationException on Android 15+. The channel is
+     * normally created in SplashActivity on every app launch, but this guards TimerService
+     * against any entry path that could reach it first (e.g. a restored process handling an
+     * AlarmManager callback).
+     */
+    private fun ensureNotificationChannelExists() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channelID = getString(R.string.default_notification_channel_id)
+            val channelName = getString(R.string.default_notification_channel_name)
+            val mgr = getSystemService(NotificationManager::class.java)
+            mgr.createNotificationChannel(
+                NotificationChannel(channelID, channelName, NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
     private fun createStartTimerNotification(): Notification {
+        ensureNotificationChannelExists()
         val channelID = getString(R.string.default_notification_channel_id)
         //val notificationID = (System.currentTimeMillis() % 10000).toInt()
         val pendingIntent = createPendingIntent(context)
